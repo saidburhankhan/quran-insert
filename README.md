@@ -1,5 +1,7 @@
 # Quran Insert
 
+**Install:** download `QuranInsert.oxt` from [Releases](https://github.com/saidburhankhan/quran-insert/releases), then in LibreOffice choose **Tools → Extension Manager → Add**. Restart LibreOffice fully with **File → Exit**, not just by closing the window.
+
 A LibreOffice Writer extension, written in pure Python (no Java needed), that inserts a surah or a range of ayahs in Uthmani script as right-to-left paragraphs in an Arabic font of your choice, such as KFGQPC Uthmanic Script HAFS.
 
 ## Use
@@ -34,6 +36,10 @@ python3 tests/test_headless.py "KFGQPC Uthmanic Script HAFS"   # test with anoth
 
 Layout: `src/quran_insert.py` (UNO component, dialog) and `src/pythonpath/quran_core.py` (data and insertion logic). `src/data/quran.json` was generated from Tanzil XML by `tools/convert_tanzil.py`.
 
-## License of the text
+## License
+
+Code: MIT (see `LICENSE`).
+
+### Qur'an text
 
 Tanzil Quran Text (Uthmani, version 1.0.2), Copyright (C) 2008-2010 Tanzil.net, CC BY 3.0, https://tanzil.net. The text is included verbatim, without changes.
