@@ -1,0 +1,3 @@
+Insert a surah or a range of ayahs of the Qur'an (Uthmani script) into a Writer document, as right-to-left paragraphs in the Arabic font of your choice (for example KFGQPC Uthmanic Script HAFS). Pure Python: no Java required.
+
+Qur'an text: Tanzil Quran Text (Uthmani, version 1.0.2), Copyright (C) 2008-2010 Tanzil.net, licensed under CC BY 3.0 (https://tanzil.net).
