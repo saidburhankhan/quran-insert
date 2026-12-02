@@ -5,7 +5,7 @@ import traceback
 
 import uno
 import unohelper
-from com.sun.star.awt import XItemListener
+from com.sun.star.awt import XItemListener, XTextListener
 from com.sun.star.task import XJobExecutor
 
 import quran_core
@@ -81,7 +81,8 @@ class QuranInsert(unohelper.Base, XJobExecutor):
             (f for p in PREFERRED_FONTS for f in fonts if p.lower() in f.lower()), "")
 
         dm = self.smgr.createInstanceWithContext("com.sun.star.awt.UnoControlDialogModel", self.ctx)
-        dm.Title, dm.Width, dm.Height = "Insert Quran Ayahs", 250, 172
+        dy = 18  # everything below the search box moves down by one row
+        dm.Title, dm.Width, dm.Height = "Insert Quran Ayahs", 250, 172 + dy
 
         def add(kind, name, x, y, w, h, **props):
             m = dm.createInstance("com.sun.star.awt.UnoControl%sModel" % kind)
@@ -92,10 +93,19 @@ class QuranInsert(unohelper.Base, XJobExecutor):
             return m
 
         lx, cx, cw = 8, 70, 172
-        add("FixedText", "lSurah", lx, 10, 60, 10, Label="Surah:")
-        add("ListBox", "surah", cx, 8, cw, 13, Dropdown=True, LineCount=20,
-            StringItemList=tuple("%d. %s  —  %s" % (x["no"], x["name_en"], x["name_ar"])
-                                 for x in surahs))
+        labels = ["%d. %s  —  %s" % (x["no"], x["name_en"], x["name_ar"]) for x in surahs]
+        # Inserted first so it has the keyboard focus when the dialog opens.
+        add("FixedText", "lSearch", lx, 10, 60, 10, Label="Find surah:")
+        add("Edit", "search", cx, 8, cw, 13,
+            HelpText="Type a name (Baqara, Yosin, الكهف) or a number; Enter inserts")
+        add("FixedText", "lSurah", lx, 10 + dy, 60, 10, Label="Surah:")
+        add("ListBox", "surah", cx, 8 + dy, cw, 13, Dropdown=True, LineCount=20,
+            StringItemList=tuple(labels))
+        # Shift the remaining controls (added below with their old positions) down.
+        _add = add
+
+        def add(kind, name, x, y, w, h, **props):  # noqa: F811
+            return _add(kind, name, x, y + dy, w, h, **props)
         add("FixedText", "lFrom", lx, 28, 60, 10, Label="From ayah:")
         add("NumericField", "first", cx, 26, 40, 13, DecimalAccuracy=0, Spin=True,
             StrictFormat=True, ValueMin=1)
@@ -143,16 +153,51 @@ class QuranInsert(unohelper.Base, XJobExecutor):
             dm.getByName("count").Label = "(%d ayahs)" % n
 
         set_surah(surah_idx, int(s["first"]), int(s["last"]))
-        # Changing surah selects the whole surah by default.
-        surah_ctl.addItemListener(_SurahListener(
-            lambda idx: set_surah(idx, 1, len(surahs[idx]["ayahs"]))))
+        # shown: surah indices currently listed; current: the selected surah (or None).
+        state = {"shown": list(range(len(surahs))), "current": surah_idx}
 
-        if dlg.execute() != 1:
-            dlg.dispose()
-            return
+        def choose(idx):
+            # Changing surah selects the whole surah by default.
+            state["current"] = idx
+            set_surah(idx, 1, len(surahs[idx]["ayahs"]))
+
+        def on_pick(pos):
+            if 0 <= pos < len(state["shown"]):
+                choose(state["shown"][pos])
+
+        def on_search(text):
+            shown = quran_core.search_surahs(surahs, text)
+            state["shown"] = shown
+            dm.getByName("surah").StringItemList = tuple(labels[i] for i in shown)
+            if not shown:
+                state["current"] = None
+                dm.getByName("count").Label = "(no match)"
+                return
+            # Keep the current surah while it is still listed and the box is empty;
+            # otherwise jump to the best match.
+            keep = not text.strip() and state["current"] in shown
+            pick = state["current"] if keep else shown[0]
+            surah_ctl.selectItemPos(shown.index(pick), True)
+            if pick != state["current"]:
+                choose(pick)
+            else:
+                set_surah(pick, int(dm.getByName("first").Value),
+                          int(dm.getByName("last").Value))
+
+        surah_ctl.addItemListener(_SurahListener(on_pick))
+        dlg.getControl("search").addTextListener(_TextListener(on_search))
+
+        while True:
+            if dlg.execute() != 1:
+                dlg.dispose()
+                return
+            if state["current"] is not None:
+                break
+            self._message("Quran Insert", "No surah matches the search. "
+                          "Change the search text or pick a surah from the list.")
 
         s = {
-            "surah": surah_ctl.getSelectedItemPos() + 1,
+            "surah": state["current"] + 1,
             "first": int(dm.getByName("first").Value),
             "last": int(dm.getByName("last").Value),
             "font": dm.getByName("font").Text.strip(),
@@ -197,6 +242,17 @@ class _SurahListener(unohelper.Base, XItemListener):
 
     def itemStateChanged(self, event):
         self.on_change(event.Selected)
+
+    def disposing(self, event):
+        pass
+
+
+class _TextListener(unohelper.Base, XTextListener):
+    def __init__(self, on_change):
+        self.on_change = on_change
+
+    def textChanged(self, event):
+        self.on_change(event.Source.getText())
 
     def disposing(self, event):
         pass

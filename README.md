@@ -8,6 +8,10 @@ A LibreOffice Writer extension, written in pure Python (no Java needed), that in
 
 Writer menu **Quran → Insert Surah / Ayahs...** lets you set:
 
+- **Find surah:** type a name or a number to filter the list. Accents, hyphens and
+  the article are ignored, Uzbek-style spellings work (`baqara`, `yosin`, `fotiha`,
+  `ixlos`, `kavsar`), and so do Arabic names with or without harakat (`الكهف`).
+  The best match is selected, and Enter inserts it.
 - surah, plus the ayah range (choosing a surah selects all of it)
 - Arabic font and size (your last choices are saved in the LibreOffice profile as `quran-insert.json`)
 - ayah number style: `۝١`, `١` (number only), `﴿١﴾` or none
@@ -30,7 +34,7 @@ This font expects the King Fahd Complex text encoding, while the bundled text us
 make build       # -> dist/QuranInsert.oxt
 make install     # close LibreOffice first
 make uninstall
-make test        # headless test with a throwaway profile; writes dist/test-output.pdf
+make test        # search unit test + headless test (throwaway profile); writes dist/test-output.pdf
 python3 tests/test_headless.py "KFGQPC Uthmanic Script HAFS"   # test with another font
 ```
 

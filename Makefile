@@ -16,6 +16,7 @@ uninstall:
 reinstall: uninstall install
 
 test: build
+	python3 tests/test_search.py
 	python3 tests/test_headless.py
 
 clean:

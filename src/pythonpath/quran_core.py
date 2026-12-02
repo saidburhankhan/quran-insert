@@ -3,13 +3,18 @@
 Kept free of any dialog code so it can be tested against a headless LibreOffice.
 """
 import json
+import re
+import unicodedata
 
 import uno
 
 ARABIC_DIGITS = "٠١٢٣٤٥٦٧٨٩"
 END_OF_AYAH = "۝"  # ۝
 ORNATE_OPEN, ORNATE_CLOSE = "﴿", "﴾"  # ﴿ ﴾ (open/close in RTL reading order)
-NBSP = " "
+# Between an ayah and its number: a thin space for the gap, plus a word joiner
+# so the line never breaks before the number. (A no-break space U+00A0 does the
+# same, but Writer draws it with gray field shading on screen.)
+AYAH_JOIN = " ⁠"
 
 # Ayah number styles: (key, label shown in the dialog)
 MARKER_STYLES = (
@@ -63,6 +68,77 @@ def load_data(path):
     return _data_cache[path]
 
 
+def _latin_key(text):
+    """Lowercase ASCII letters/digits only: 'Al-Ikhlāṣ' -> 'alikhlas'."""
+    text = unicodedata.normalize("NFKD", text.lower())
+    text = "".join(c for c in text if c.isascii() and c.isalnum())
+    # Make English transliteration and Uzbek spelling meet (applied to both the
+    # query and the names): Al-Kawthar ~ Kavsar, Al-Ikhlas ~ Ixlos, Ash-Shams ~ Şams.
+    for old, new in (("kh", "x"), ("sh", "s"), ("th", "s"), ("dh", "z"),
+                     ("gh", "g"), ("ch", "c"), ("w", "v")):
+        text = text.replace(old, new)
+    return text
+
+
+def _skeleton(key):
+    """Consonants only, so vowel spellings don't matter: 'yosin' ~ 'yasin' -> 'ysn'."""
+    return "".join(c for c in key if c not in "aeiou")
+
+
+def _arabic_key(text):
+    """Arabic letters without harakat/Quranic marks, alef variants unified."""
+    text = "".join(c for c in unicodedata.normalize("NFKD", text)
+                   if unicodedata.category(c) != "Mn" and c not in "ـ ")
+    for alef in "ٱأإآ":
+        text = text.replace(alef, "ا")
+    return text
+
+
+def search_surahs(surahs, query):
+    """Return indices (0-based) of surahs matching query, best matches first.
+
+    Matches the number, the English name (accents, hyphens and spaces ignored,
+    with or without "al"), the Arabic name (harakat ignored), and as a fallback
+    the consonants of the English name, so "yosin" finds Ya-Sin.
+    """
+    query = query.strip()
+    if not query:
+        return list(range(len(surahs)))
+    if query.isdigit():
+        n = int(query)
+        return [n - 1] if 1 <= n <= len(surahs) else []
+
+    arabic_q = _arabic_key(query)
+    if any("؀" <= c <= "ۿ" for c in arabic_q):
+        ranked = []
+        for i, s in enumerate(surahs):
+            name = _arabic_key(s["name_ar"])
+            if name.startswith(arabic_q) or name.startswith("ال" + arabic_q):
+                ranked.append((0, i))
+            elif arabic_q in name:
+                ranked.append((1, i))
+        return [i for _, i in sorted(ranked)]
+
+    key = _latin_key(query)
+    if not key:
+        return []
+    skel = _skeleton(key)
+    ranked = []
+    for i, s in enumerate(surahs):
+        name = _latin_key(s["name_en"])
+        # Without the article, in any assimilated form: "An-Nisā" -> "nisa".
+        bare = _latin_key(re.sub(r"^A(l|n|r|s|sh|t|th|z|d|dh|ḍ|ṣ|ṭ)-", "", s["name_en"]))
+        if key in (name, bare):
+            ranked.append((0, i))  # exact: "nas" -> An-Nas before An-Nasr
+        elif name.startswith(key) or bare.startswith(key):
+            ranked.append((1, i))
+        elif key in name:
+            ranked.append((2, i))
+        elif len(skel) >= 2 and skel in _skeleton(name):
+            ranked.append((3, i))
+    return [i for _, i in sorted(ranked)]
+
+
 def arabic_number(n):
     return "".join(ARABIC_DIGITS[int(d)] for d in str(n))
 
@@ -84,8 +160,7 @@ def build_passage(surah, first, last, style):
     for n in range(first, last + 1):
         text = surah["ayahs"][n - 1]
         marker = ayah_marker(n, style)
-        # NBSP keeps the number on the same line as the end of its ayah.
-        parts.append(text + NBSP + marker if marker else text)
+        parts.append(text + AYAH_JOIN + marker if marker else text)
     return " ".join(parts)
 
 
